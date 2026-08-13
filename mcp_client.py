@@ -1,4 +1,5 @@
-import os
+import sys
+from pathlib import Path
 
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
@@ -7,6 +8,25 @@ from config import (
     OPENWEATHER_API_KEY,
     TAVILY_API_KEY,
 )
+
+# Directory this file lives in — used to build paths that work no matter
+# where the project is cloned to (Windows laptop, EC2, another machine, etc.)
+BASE_DIR = Path(__file__).resolve().parent
+
+
+def _venv_python(venv_dir: str) -> str:
+    """Return the path to a venv's python executable, cross-platform.
+    Falls back to the interpreter currently running this script if no venv
+    is found (e.g. everything installed into one environment)."""
+    venv_path = BASE_DIR / venv_dir
+    win_python = venv_path / "Scripts" / "python.exe"
+    unix_python = venv_path / "bin" / "python"
+    if win_python.exists():
+        return str(win_python)
+    if unix_python.exists():
+        return str(unix_python)
+    return sys.executable
+
 
 # Create MCP Client
 client = MultiServerMCPClient(
@@ -18,7 +38,7 @@ client = MultiServerMCPClient(
 
         "aviationstack": {
             "transport": "stdio",
-            "command": r"E:\Multi_agent_system_part_3\aviationstack-mcp\.venv\Scripts\python.exe",
+            "command": _venv_python("aviationstack-mcp/.venv"),
             "args": [
                 "-m",
                 "aviationstack_mcp",
@@ -28,19 +48,17 @@ client = MultiServerMCPClient(
             "env": {
                 "AVIATION_STACK_API_KEY": AVIATION_STACK_API_KEY
             }
-        }   ,
+        },
         "weather": {
             "transport": "stdio",
-            "command": r"E:\Multi_agent_system_part_3\langgraph_env3\Scripts\python.exe",
+            "command": _venv_python("langgraph_env3"),
             "args": [
-                r"E:\Multi_agent_system_part_3\weather_mcp_server.py"
+                str(BASE_DIR / "weather_mcp_server.py")
             ],
             "env": {
                 "OPENWEATHER_API_KEY": OPENWEATHER_API_KEY
             }
         }
-
-
     }
 )
 
