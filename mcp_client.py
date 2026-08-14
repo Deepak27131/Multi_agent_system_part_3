@@ -1,3 +1,4 @@
+import asyncio
 import sys
 from pathlib import Path
 
@@ -9,15 +10,10 @@ from config import (
     TAVILY_API_KEY,
 )
 
-# Directory this file lives in — used to build paths that work no matter
-# where the project is cloned to (Windows laptop, EC2, another machine, etc.)
 BASE_DIR = Path(__file__).resolve().parent
 
 
 def _venv_python(venv_dir: str) -> str:
-    """Return the path to a venv's python executable, cross-platform.
-    Falls back to the interpreter currently running this script if no venv
-    is found (e.g. everything installed into one environment)."""
     venv_path = BASE_DIR / venv_dir
     win_python = venv_path / "Scripts" / "python.exe"
     unix_python = venv_path / "bin" / "python"
@@ -28,52 +24,55 @@ def _venv_python(venv_dir: str) -> str:
     return sys.executable
 
 
-# Create MCP Client
-client = MultiServerMCPClient(
-    {
-        "tavily": {
-            "transport": "streamable_http",
-            "url": f"https://mcp.tavily.com/mcp/?tavilyApiKey={TAVILY_API_KEY}"
-        },
-
-        "aviationstack": {
-            "transport": "stdio",
-            "command": _venv_python("aviationstack-mcp/.venv"),
-            "args": [
-                "-m",
-                "aviationstack_mcp",
-                "mcp",
-                "run"
-            ],
-            "env": {
-                "AVIATION_STACK_API_KEY": AVIATION_STACK_API_KEY
-            }
-        },
-        "weather": {
-            "transport": "stdio",
-            "command": _venv_python("langgraph_env3"),
-            "args": [
-                str(BASE_DIR / "weather_mcp_server.py")
-            ],
-            "env": {
-                "OPENWEATHER_API_KEY": OPENWEATHER_API_KEY
+def _make_client():
+    """Build a fresh MultiServerMCPClient. Called whenever we need a client
+    bound to the currently-running event loop (see get_tools() below)."""
+    return MultiServerMCPClient(
+        {
+            "tavily": {
+                "transport": "streamable_http",
+                "url": f"https://mcp.tavily.com/mcp/?tavilyApiKey={TAVILY_API_KEY}"
+            },
+            "aviationstack": {
+                "transport": "stdio",
+                "command": _venv_python("aviationstack-mcp/.venv"),
+                "args": ["-m", "aviationstack_mcp", "mcp", "run"],
+                "env": {"AVIATION_STACK_API_KEY": AVIATION_STACK_API_KEY}
+            },
+            "weather": {
+                "transport": "stdio",
+                "command": _venv_python("langgraph_env3"),
+                "args": [str(BASE_DIR / "weather_mcp_server.py")],
+                "env": {"OPENWEATHER_API_KEY": OPENWEATHER_API_KEY}
             }
         }
-    }
-)
+    )
 
 
-# Cache tools so we don't load them repeatedly
+# ══════════════════════════════════════════════════════════════════════════
+#  LOOP-AWARE TOOL CACHE
+#  Streamlit calls `asyncio.run(...)` once per button click, and each call
+#  creates a brand-new event loop. Stdio-based MCP sessions (aviationstack,
+#  weather) are bound to the loop they were created on — reusing them from a
+#  *different* loop raises "unhandled errors in a TaskGroup". So instead of
+#  caching tools forever, we cache them per-loop and refetch whenever the
+#  running loop has changed since the cache was built.
+# ══════════════════════════════════════════════════════════════════════════
 _tools_cache = None
+_tools_cache_loop = None
+_client = None
 
 
 async def get_tools():
-    global _tools_cache
+    global _tools_cache, _tools_cache_loop, _client
 
-    if _tools_cache is None:
+    current_loop = asyncio.get_running_loop()
+
+    if _tools_cache is None or _tools_cache_loop is not current_loop:
         try:
-            _tools_cache = await client.get_tools()
-
+            _client = _make_client()
+            _tools_cache = await _client.get_tools()
+            _tools_cache_loop = current_loop
         except Exception as e:
             print("\n========== FULL ERROR ==========")
             print(type(e))
@@ -89,6 +88,7 @@ async def get_tools():
             raise
 
     return _tools_cache
+
 
 async def call_tool(tool_name: str, args: dict = None):
     tools = await get_tools()

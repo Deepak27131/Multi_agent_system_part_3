@@ -2,6 +2,7 @@ import os
 import re
 import uuid
 import hashlib
+import asyncio
 from datetime import datetime
 
 import psycopg
@@ -440,7 +441,7 @@ with header_left:
     st.markdown(f"""
     <div class="brand-bar">
         <div>
-            <div class="brand-title">🪐 PlainTravel AI</div>
+            <div class="brand-title">🪐 PlanMyTrip AI</div>
             <div class="brand-sub">Supervisor-orchestrated multi-agent trip planning — with a human in the loop</div>
         </div>
         <div style="text-align:right; color:#9d8fc2; font-size:0.85rem;">
@@ -490,7 +491,7 @@ def run_pipeline(user_query: str):
     graph_config = {"configurable": {"thread_id": st.session_state.thread_id}}
     try:
         with st.spinner("Agents are planning your trip..."):
-            result = app.invoke(
+            result = asyncio.run(app.ainvoke(
                 {
                     "messages": [HumanMessage(content=user_query)],
                     "user_id": st.session_state.username,
@@ -500,7 +501,7 @@ def run_pipeline(user_query: str):
                     "llm_calls": 0,
                 },
                 config=graph_config,
-            )
+            ))
         st.session_state.latest_result = result
         st.session_state.latest_query = user_query
         st.session_state.waiting_for_approval = "__interrupt__" in result
@@ -612,10 +613,10 @@ if result:
                 graph_config = {"configurable": {"thread_id": st.session_state.thread_id}}
                 try:
                     with st.spinner("Finalizing your travel plan..."):
-                        final_result = app.invoke(
+                        final_result = asyncio.run(app.ainvoke(
                             Command(resume={"approved": approved == "Yes", "feedback": feedback}),
                             config=graph_config,
-                        )
+                        ))
                     st.session_state.latest_result = final_result
                     st.session_state.waiting_for_approval = False
                     st.rerun()
@@ -638,7 +639,7 @@ if result:
                     "final_response": result["final_response"],
                 })
 
-            file_content = f"""# Voyager AI — Travel Plan
+            file_content = f"""# PlanMyTrip AI — Travel Plan
 **Traveler:** {st.session_state.username}
 **Generated:** {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
 **Request:** {st.session_state.get('latest_query','')}
@@ -665,6 +666,6 @@ if result:
             st.download_button(
                 "⬇️ Download this plan",
                 data=file_content,
-                file_name=f"voyager_plan_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md",
+                file_name=f"planmytrip_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md",
                 mime="text/markdown",
             )

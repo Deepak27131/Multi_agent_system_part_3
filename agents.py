@@ -1,4 +1,3 @@
-import asyncio
 import json
 from typing import Any
 
@@ -203,13 +202,13 @@ User request:
     }
 
 
-def flight_agent(state: TravelState):
+async def flight_agent(state: TravelState):
     query = state["user_query"]
     constraints = state["trip_constraints"]
     destination = constraints["destination"]
 
-    airports = asyncio.run(list_airports(destination, limit=10))
-    airlines = asyncio.run(list_airlines("", limit=10))
+    airports = await list_airports(destination, limit=10)
+    airlines = await list_airlines("", limit=10)
 
     prompt = f"""
 Create flight guidance for this trip.
@@ -243,9 +242,9 @@ and booking advice.
     }
 
 
-def hotel_agent(state: TravelState):
+async def hotel_agent(state: TravelState):
     query = f"Best hotels and areas to stay for: {state['user_query']}"
-    raw_result = asyncio.run(tavily_search(query))
+    raw_result = await tavily_search(query)
     formatted = _format_hotel_results(raw_result)
 
     return {
@@ -255,12 +254,12 @@ def hotel_agent(state: TravelState):
     }
 
 
-def weather_agent(state: TravelState):
+async def weather_agent(state: TravelState):
     constraints = state["trip_constraints"]
     city = constraints["destination"]
 
-    weather_data = asyncio.run(current_weather(city))
-    forecast_data = asyncio.run(forecast(city))
+    weather_data = await current_weather(city)
+    forecast_data = await forecast(city)
 
     current_text = _format_current_weather(weather_data)
     forecast_text = _format_forecast(forecast_data)
