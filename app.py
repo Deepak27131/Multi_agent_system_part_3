@@ -3,6 +3,7 @@ import re
 import uuid
 import hashlib
 import asyncio
+import traceback
 from datetime import datetime
 
 import psycopg
@@ -491,7 +492,7 @@ def run_pipeline(user_query: str):
     graph_config = {"configurable": {"thread_id": st.session_state.thread_id}}
     try:
         with st.spinner("Agents are planning your trip..."):
-            result = asyncio.run(app.ainvoke(
+            result = app.invoke(
                 {
                     "messages": [HumanMessage(content=user_query)],
                     "user_id": st.session_state.username,
@@ -501,12 +502,18 @@ def run_pipeline(user_query: str):
                     "llm_calls": 0,
                 },
                 config=graph_config,
-            ))
+            )
         st.session_state.latest_result = result
         st.session_state.latest_query = user_query
         st.session_state.waiting_for_approval = "__interrupt__" in result
     except Exception as e:
-        st.error(f"Something went wrong while planning your trip: {e}")
+        tb = traceback.format_exc()
+        print("\n========== PIPELINE ERROR (run_pipeline) ==========")
+        print(tb)
+        print("====================================================\n")
+        st.error(f"Something went wrong while planning your trip: {e!r}")
+        with st.expander("🔍 Full error details (for debugging)"):
+            st.code(tb, language="python")
 
 
 chat_query = st.chat_input("Describe your trip — destination, days, budget, preferences…")
@@ -613,15 +620,21 @@ if result:
                 graph_config = {"configurable": {"thread_id": st.session_state.thread_id}}
                 try:
                     with st.spinner("Finalizing your travel plan..."):
-                        final_result = asyncio.run(app.ainvoke(
+                        final_result = app.invoke(
                             Command(resume={"approved": approved == "Yes", "feedback": feedback}),
                             config=graph_config,
-                        ))
+                        )
                     st.session_state.latest_result = final_result
                     st.session_state.waiting_for_approval = False
                     st.rerun()
                 except Exception as e:
-                    st.error(f"Something went wrong while finalizing: {e}")
+                    tb = traceback.format_exc()
+                    print("\n========== PIPELINE ERROR (approval resume) ==========")
+                    print(tb)
+                    print("=======================================================\n")
+                    st.error(f"Something went wrong while finalizing: {e!r}")
+                    with st.expander("🔍 Full error details (for debugging)"):
+                        st.code(tb, language="python")
 
         # ── Final plan ──
         if result.get("final_response"):

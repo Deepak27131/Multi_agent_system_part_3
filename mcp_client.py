@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sys
 from pathlib import Path
 
@@ -35,15 +36,27 @@ def _make_client():
             },
             "aviationstack": {
                 "transport": "stdio",
-                "command": _venv_python("aviationstack-mcp/.venv"),
+                # Uses the SAME interpreter running this app (sys.executable) instead
+                # of a separate aviationstack-mcp/.venv. Spawning a different venv's
+                # python.exe as a subprocess is unreliable on some Windows + Python
+                # 3.14 + anyio combinations (raises FileNotFoundError even when the
+                # exe genuinely exists). Simplest fix: install the aviationstack_mcp
+                # package into this same environment (see setup notes) and launch
+                # it with sys.executable, exactly like the weather server below.
+                "command": sys.executable,
                 "args": ["-m", "aviationstack_mcp", "mcp", "run"],
-                "env": {"AVIATION_STACK_API_KEY": AVIATION_STACK_API_KEY}
+                # IMPORTANT (Windows): passing a partial env dict here REPLACES the
+                # subprocess's entire environment instead of adding to it. Without
+                # SystemRoot/PATH/TEMP etc. from the parent process, Windows can't
+                # even launch a valid .exe and raises FileNotFoundError even though
+                # the file exists. Always merge with the current environment.
+                "env": {**os.environ, "AVIATION_STACK_API_KEY": AVIATION_STACK_API_KEY}
             },
             "weather": {
                 "transport": "stdio",
                 "command": _venv_python("langgraph_env3"),
                 "args": [str(BASE_DIR / "weather_mcp_server.py")],
-                "env": {"OPENWEATHER_API_KEY": OPENWEATHER_API_KEY}
+                "env": {**os.environ, "OPENWEATHER_API_KEY": OPENWEATHER_API_KEY}
             }
         }
     )
